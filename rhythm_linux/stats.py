@@ -37,13 +37,20 @@ class TrackStats:
         os.replace(tmp, self.path)
 
     def rating(self, track_path: str) -> int:
-        return int(self._stats.get(track_path, {}).get("rating", 0))
+        try:
+            return max(0, min(MAX_RATING, int(self._stats.get(track_path, {}).get("rating", 0))))
+        except (TypeError, ValueError, OverflowError):
+            return 0
 
     def plays(self, track_path: str) -> int:
-        return int(self._stats.get(track_path, {}).get("plays", 0))
+        try:
+            return max(0, int(self._stats.get(track_path, {}).get("plays", 0)))
+        except (TypeError, ValueError, OverflowError):
+            return 0
 
     def last_played(self, track_path: str) -> str:
-        return str(self._stats.get(track_path, {}).get("last_played", ""))
+        value = self._stats.get(track_path, {}).get("last_played", "")
+        return value if isinstance(value, str) else ""
 
     def set_rating(self, track_path: str, stars: int) -> None:
         """Set 0 (no rating) to MAX_RATING stars. Values outside that range are clamped."""
@@ -55,7 +62,11 @@ class TrackStats:
     def record_play(self, track_path: str, when: datetime | None = None) -> None:
         when = when or datetime.now()
         entry = self._stats.setdefault(track_path, {})
-        entry["plays"] = int(entry.get("plays", 0)) + 1
+        try:
+            plays = max(0, int(entry.get("plays", 0)))
+        except (TypeError, ValueError, OverflowError):
+            plays = 0
+        entry["plays"] = plays + 1
         entry["last_played"] = when.isoformat(timespec="seconds")
         self.save()
 

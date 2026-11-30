@@ -77,3 +77,20 @@ def test_malformed_stat_values_do_not_crash(tmp_path):
     stats.record_play("/a.mp3", when=datetime(2026, 11, 30, 12, 0, 0))
     assert stats.plays("/a.mp3") == 1
     assert stats.last_played("/a.mp3") == "2026-11-30T12:00:00"
+
+
+def test_overflowing_stat_values_do_not_crash(tmp_path):
+    path = tmp_path / "stats.json"
+    path.write_text(
+        '{"/a.mp3": {"rating": 1e400, "plays": 1e400}}',
+        encoding="utf-8",
+    )
+    stats = TrackStats(path)
+    stats.load()
+
+    assert stats.rating("/a.mp3") == 0
+    assert stats.plays("/a.mp3") == 0
+
+    stats.record_play("/a.mp3", when=datetime(2026, 11, 30, 12, 0, 0))
+    assert stats.plays("/a.mp3") == 1
+    assert stats.last_played("/a.mp3") == "2026-11-30T12:00:00"

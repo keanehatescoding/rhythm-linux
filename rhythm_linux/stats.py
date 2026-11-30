@@ -39,13 +39,13 @@ class TrackStats:
     def rating(self, track_path: str) -> int:
         try:
             return max(0, min(MAX_RATING, int(self._stats.get(track_path, {}).get("rating", 0))))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return 0
 
     def plays(self, track_path: str) -> int:
         try:
             return max(0, int(self._stats.get(track_path, {}).get("plays", 0)))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return 0
 
     def last_played(self, track_path: str) -> str:
@@ -64,7 +64,7 @@ class TrackStats:
         entry = self._stats.setdefault(track_path, {})
         try:
             plays = max(0, int(entry.get("plays", 0)))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             plays = 0
         entry["plays"] = plays + 1
         entry["last_played"] = when.isoformat(timespec="seconds")

@@ -60,6 +60,25 @@ def test_bad_repeat_value_falls_back_to_off(tmp_path):
     assert s.repeat == "off"
 
 
+def test_overflowing_numbers_do_not_crash(tmp_path):
+    path = tmp_path / "settings.json"
+    huge = "1" + "0" * 400  # a valid JSON integer too large for float()
+    path.write_text(f'{{"volume": {huge}, "crossfade": {huge}}}')
+
+    s = Settings(path)
+    s.load()
+
+    assert s.volume == 1.0
+    assert s.crossfade == 0.0
+
+    s.volume = 0.5
+    s.crossfade = 3.0
+    again = Settings(path)
+    again.load()
+    assert again.volume == 0.5
+    assert again.crossfade == 3.0
+
+
 def test_equalizer_preset_round_trips(tmp_path):
     path = tmp_path / "settings.json"
     s = Settings(path)

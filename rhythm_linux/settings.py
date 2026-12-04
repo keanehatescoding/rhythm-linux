@@ -43,11 +43,19 @@ class Settings:
     @property
     def volume(self) -> float:
         value = self._data.get("volume", 1.0)
-        return min(max(float(value), 0.0), 1.0) if isinstance(value, (int, float)) else 1.0
+        if not isinstance(value, (int, float)):
+            return 1.0
+        try:
+            return min(max(float(value), 0.0), 1.0)
+        except (TypeError, ValueError, OverflowError):
+            return 1.0
 
     @volume.setter
     def volume(self, value: float) -> None:
-        self._data["volume"] = round(min(max(float(value), 0.0), 1.0), 2)
+        try:
+            self._data["volume"] = round(min(max(float(value), 0.0), 1.0), 2)
+        except (TypeError, ValueError, OverflowError):
+            self._data["volume"] = 1.0
         self.save()
 
     @property
@@ -84,11 +92,19 @@ class Settings:
     def crossfade(self) -> float:
         """Seconds of overlap between tracks. 0 means off."""
         value = self._data.get("crossfade", 0)
-        return min(max(float(value), 0.0), 12.0) if isinstance(value, (int, float)) else 0.0
+        if not isinstance(value, (int, float)):
+            return 0.0
+        try:
+            return min(max(float(value), 0.0), 12.0)
+        except (TypeError, ValueError, OverflowError):
+            return 0.0
 
     @crossfade.setter
     def crossfade(self, seconds: float) -> None:
-        self._data["crossfade"] = min(max(float(seconds), 0.0), 12.0)
+        try:
+            self._data["crossfade"] = min(max(float(seconds), 0.0), 12.0)
+        except (TypeError, ValueError, OverflowError):
+            self._data["crossfade"] = 0.0
         self.save()
 
     @property

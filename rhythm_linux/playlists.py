@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import shutil
 from pathlib import Path
 
 log = logging.getLogger("rhythm_linux")
@@ -14,10 +13,6 @@ class PlaylistStore:
     def __init__(self, path: str | os.PathLike):
         self.path = Path(path)
         self._playlists: dict[str, list[str]] = {}
-        # True while an existing file's contents were not loaded (unreadable, or the
-        # backup of a damaged file failed) and the original is not preserved yet.
-        # save() must preserve it first -- or fail, leaving it in place.
-        self._unloaded_file = False
 
     def load(self) -> None:
         try:
@@ -30,17 +25,13 @@ class PlaylistStore:
                     raise ValueError("playlist entries must be lists")
                 playlists[str(name)] = [str(p) for p in paths]
             self._playlists = playlists
-            self._unloaded_file = False
         except FileNotFoundError:
             self._playlists = {}
-            self._unloaded_file = False
         except OSError as exc:
             # Unreadable for another reason (permissions, the path is a directory, ...):
-            # start with defaults instead of crashing at startup. The next save
-            # preserves the original first, or fails without replacing it.
+            # start with defaults instead of crashing at startup.
             log.warning("could not read playlists from %s: %s; using defaults", self.path, exc)
             self._playlists = {}
-            self._unloaded_file = True
         except (ValueError, TypeError):
             # Keep the unreadable file as a backup rather than overwriting it.
             try:
@@ -48,41 +39,9 @@ class PlaylistStore:
             except OSError as exc:
                 log.warning("could not back up damaged playlists file %s: %s; using defaults",
                             self.path, exc)
-                self._unloaded_file = True
-            else:
-                self._unloaded_file = False
             self._playlists = {}
 
-    def _preserve_unloaded_file(self) -> None:
-        """Copy the not-loaded original file to .json.bak before save() replaces it.
-
-        Raises OSError (leaving the original in place) if it cannot be preserved.
-        """
-        if not os.path.lexists(self.path):
-            self._unloaded_file = False  # nothing left to preserve
-            return
-        backup = self.path.with_suffix(".json.bak")
-        tmp_backup = self.path.with_suffix(".json.bak.tmp")
-        try:
-            try:
-                os.unlink(tmp_backup)
-            except FileNotFoundError:
-                pass
-            shutil.copyfile(self.path, tmp_backup)
-            os.replace(tmp_backup, backup)
-        except OSError as exc:
-            try:
-                os.unlink(tmp_backup)
-            except OSError:
-                pass
-            log.warning("could not back up unread playlists file %s to %s: %s; "
-                        "refusing to overwrite it", self.path, backup, exc)
-            raise
-        self._unloaded_file = False
-
     def save(self) -> None:
-        if self._unloaded_file:
-            self._preserve_unloaded_file()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(self._playlists, indent=2, ensure_ascii=False), encoding="utf-8")

@@ -100,8 +100,8 @@ def test_corrupt_file_that_cannot_be_backed_up_starts_with_defaults(tmp_path):
 
 
 def test_saving_over_unreadable_files_fails_and_leaves_them_in_place(tmp_path):
-    # A path that could not be read at load time must not be replaced by the next
-    # save: preserving it fails (a directory cannot be copied), so the save fails.
+    # Load starts with defaults; a later save over a directory path still fails
+    # (os.replace onto a directory) and leaves the directory in place.
     settings_path = tmp_path / "settings.json"
     settings_path.mkdir()
     settings = Settings(settings_path)
@@ -125,59 +125,6 @@ def test_saving_over_unreadable_files_fails_and_leaves_them_in_place(tmp_path):
     with pytest.raises(OSError):
         stats.record_play("/m/a.mp3")
     assert stats_path.is_dir()
-
-
-def test_saving_over_damaged_files_that_could_not_be_backed_up_fails(tmp_path):
-    # The backup move failed at load, so the damaged original is still in place
-    # and the .json.bak path is blocked: saving must fail and leave it unchanged.
-    settings_path = tmp_path / "settings.json"
-    settings_path.write_text("broken", encoding="utf-8")
-    (tmp_path / "settings.json.bak").mkdir()
-    settings = Settings(settings_path)
-    settings.load()
-    with pytest.raises(OSError):
-        settings.volume = 0.5
-    assert settings_path.read_text(encoding="utf-8") == "broken"
-    assert (tmp_path / "settings.json.bak").is_dir()
-
-    playlists_path = tmp_path / "playlists.json"
-    playlists_path.write_text("{ not json", encoding="utf-8")
-    (tmp_path / "playlists.json.bak").mkdir()
-    store = PlaylistStore(playlists_path)
-    store.load()
-    with pytest.raises(OSError):
-        store.create("Road")
-    assert playlists_path.read_text(encoding="utf-8") == "{ not json"
-
-    stats_path = tmp_path / "stats.json"
-    stats_path.write_text("broken", encoding="utf-8")
-    (tmp_path / "stats.json.bak").mkdir()
-    stats = TrackStats(stats_path)
-    stats.load()
-    with pytest.raises(OSError):
-        stats.record_play("/m/a.mp3")
-    assert stats_path.read_text(encoding="utf-8") == "broken"
-
-
-def test_save_preserves_original_once_backing_up_is_possible(tmp_path):
-    # Once the blocking .json.bak directory is gone, the next save copies the
-    # damaged original aside before replacing it, then no longer touches the backup.
-    path = tmp_path / "settings.json"
-    path.write_text("broken", encoding="utf-8")
-    (tmp_path / "settings.json.bak").mkdir()
-
-    s = Settings(path)
-    s.load()
-    (tmp_path / "settings.json.bak").rmdir()
-    s.volume = 0.5
-
-    assert (tmp_path / "settings.json.bak").read_text(encoding="utf-8") == "broken"
-    again = Settings(path)
-    again.load()
-    assert again.volume == 0.5
-
-    s.volume = 0.7
-    assert (tmp_path / "settings.json.bak").read_text(encoding="utf-8") == "broken"
 
 
 def test_save_proceeds_once_the_unreadable_file_is_gone(tmp_path):

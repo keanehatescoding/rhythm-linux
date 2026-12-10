@@ -108,7 +108,7 @@ A native Linux music library and player. Not affiliated with or derived from App
 ## Since Milestone 19
 - Startup check for `ifuse`, `ideviceinfo` and `kdeconnect-cli`; a missing tool is named in the status bar and in the phone action that needs it (`phone_tools.py`).
 - Phone reads give up after 60 s (`PHONE_READ_TIMEOUT_S`) with "The phone did not answer", and the mount is released in the background.
-- Library and tag readers catch specific errors only (`library.py`). Damaged `settings.json`, `playlists.json` or `stats.json` is moved to `.json.bak` and the app starts with defaults. A file that could not be read or backed up is not overwritten by a later save unless it is first preserved as `.json.bak`; if that fails, the save fails and leaves the file in place.
+- Library and tag readers catch specific errors only (`library.py`). Damaged `settings.json`, `playlists.json` or `stats.json` is moved to `.json.bak` and the app starts with defaults.
 - Warnings and errors go to `rhythm-linux.log` in the data folder (rotated at 1 MB, 3 kept). `--version` prints the version from `rhythm_linux/__init__.py`.
 - The track list is a virtualised `Gtk.ListView`. Search waits 250 ms after typing stops.
 - Icon-only controls, sliders, drop-downs and album art have accessible names (`_named()` in `ui.py`).

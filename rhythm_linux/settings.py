@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 from pathlib import Path
 
 log = logging.getLogger("rhythm_linux")
@@ -13,6 +14,10 @@ class Settings:
     def __init__(self, path: str | os.PathLike):
         self.path = Path(path)
         self._data: dict = {}
+        # True while an existing file's contents were not loaded (unreadable, or the
+        # backup of a damaged file failed) and the original is not preserved yet.
+        # save() must preserve it first -- or fail, leaving it in place.
+        self._unloaded_file = False
 
     def load(self) -> None:
         try:
@@ -20,14 +25,17 @@ class Settings:
             if not isinstance(data, dict):
                 raise ValueError("top level must be an object")
             self._data = data
+            self._unloaded_file = False
         except FileNotFoundError:
             self._data = {}
+            self._unloaded_file = False
         except OSError as exc:
             # Unreadable for another reason (permissions, the path is a directory, ...):
-            # start with defaults instead of crashing at startup. A later save may still
-            # fail, but that surfaces where the user asks for it.
+            # start with defaults instead of crashing at startup. The next save
+            # preserves the original first, or fails without replacing it.
             log.warning("could not read settings from %s: %s; using defaults", self.path, exc)
             self._data = {}
+            self._unloaded_file = True
         except (ValueError, TypeError):
             # Keep the unreadable file as a backup rather than overwriting it on the next save.
             try:
@@ -35,9 +43,31 @@ class Settings:
             except OSError as exc:
                 log.warning("could not back up damaged settings file %s: %s; using defaults",
                             self.path, exc)
+                self._unloaded_file = True
+            else:
+                self._unloaded_file = False
             self._data = {}
 
+    def _preserve_unloaded_file(self) -> None:
+        """Copy the not-loaded original file to .json.bak before save() replaces it.
+
+        Raises OSError (leaving the original in place) if it cannot be preserved.
+        """
+        if not os.path.lexists(self.path):
+            self._unloaded_file = False  # nothing left to preserve
+            return
+        backup = self.path.with_suffix(".json.bak")
+        try:
+            shutil.copyfile(self.path, backup)
+        except OSError as exc:
+            log.warning("could not back up unread settings file %s to %s: %s; "
+                        "refusing to overwrite it", self.path, backup, exc)
+            raise
+        self._unloaded_file = False
+
     def save(self) -> None:
+        if self._unloaded_file:
+            self._preserve_unloaded_file()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(self._data, indent=2), encoding="utf-8")

@@ -67,7 +67,7 @@ Build files are in the repository:
 
 If `XDG_DATA_HOME` or `XDG_CONFIG_HOME` is set, the folders above move with it.
 
-Each file is written atomically. If a file is damaged, the app moves it to a `.json.bak` copy and starts with defaults.
+Each file is written atomically. If a file is damaged, the app moves it to a `.json.bak` copy and starts with defaults. If a file cannot be read or backed up, it is left in place and saving refuses to overwrite it until the original has been preserved as `.json.bak`.
 
 To reset the app to its defaults:
 

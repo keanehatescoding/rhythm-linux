@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
+
+log = logging.getLogger("rhythm_linux")
 
 
 class PlaylistStore:
@@ -24,10 +27,18 @@ class PlaylistStore:
             self._playlists = playlists
         except FileNotFoundError:
             self._playlists = {}
+        except OSError as exc:
+            # Unreadable for another reason (permissions, the path is a directory, ...):
+            # start with defaults instead of crashing at startup.
+            log.warning("could not read playlists from %s: %s; using defaults", self.path, exc)
+            self._playlists = {}
         except (ValueError, TypeError):
             # Keep the unreadable file as a backup rather than overwriting it.
-            backup = self.path.with_suffix(".json.bak")
-            os.replace(self.path, backup)
+            try:
+                os.replace(self.path, self.path.with_suffix(".json.bak"))
+            except OSError as exc:
+                log.warning("could not back up damaged playlists file %s: %s; using defaults",
+                            self.path, exc)
             self._playlists = {}
 
     def save(self) -> None:

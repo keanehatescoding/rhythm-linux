@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
+
+log = logging.getLogger("rhythm_linux")
 
 
 class Settings:
@@ -19,9 +22,19 @@ class Settings:
             self._data = data
         except FileNotFoundError:
             self._data = {}
+        except OSError as exc:
+            # Unreadable for another reason (permissions, the path is a directory, ...):
+            # start with defaults instead of crashing at startup. A later save may still
+            # fail, but that surfaces where the user asks for it.
+            log.warning("could not read settings from %s: %s; using defaults", self.path, exc)
+            self._data = {}
         except (ValueError, TypeError):
             # Keep the unreadable file as a backup rather than overwriting it on the next save.
-            os.replace(self.path, self.path.with_suffix(".json.bak"))
+            try:
+                os.replace(self.path, self.path.with_suffix(".json.bak"))
+            except OSError as exc:
+                log.warning("could not back up damaged settings file %s: %s; using defaults",
+                            self.path, exc)
             self._data = {}
 
     def save(self) -> None:

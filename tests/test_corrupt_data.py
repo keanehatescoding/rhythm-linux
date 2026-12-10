@@ -1,4 +1,6 @@
 """Damaged data files are kept as .json.bak and the app starts with empty data."""
+import pytest
+
 from rhythm_linux.playlists import PlaylistStore
 from rhythm_linux.settings import Settings
 from rhythm_linux.stats import TrackStats
@@ -63,6 +65,80 @@ def test_saving_after_recovery_writes_a_fresh_file(tmp_path):
     again.load()
     assert again.volume == 0.5
     assert (tmp_path / "settings.json.bak").read_text(encoding="utf-8") == "broken"
+
+
+def test_unreadable_data_files_start_with_defaults(tmp_path):
+    # A data path that is a directory (or unreadable for another OS reason) must not
+    # crash startup: RhythmApp.__init__ calls load() unguarded for all three stores.
+    settings = Settings(tmp_path / "settings.json")
+    (tmp_path / "settings.json").mkdir()
+    settings.load()  # must not raise IsADirectoryError
+    assert settings.volume == 1.0
+    assert settings.music_dir is None
+
+    stats = TrackStats(tmp_path / "stats.json")
+    (tmp_path / "stats.json").mkdir()
+    stats.load()
+    assert stats.plays("/any/track.mp3") == 0
+
+    store = PlaylistStore(tmp_path / "playlists.json")
+    (tmp_path / "playlists.json").mkdir()
+    store.load()
+    assert store.names() == []
+
+
+def test_corrupt_file_that_cannot_be_backed_up_starts_with_defaults(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text("broken", encoding="utf-8")
+    (tmp_path / "settings.json.bak").mkdir()  # the backup move must fail (file onto a directory)
+
+    s = Settings(path)
+    s.load()  # must not raise IsADirectoryError from the failed backup
+
+    assert s.volume == 1.0
+    assert s.music_dir is None
+
+
+def test_saving_over_unreadable_files_fails_and_leaves_them_in_place(tmp_path):
+    # Load starts with defaults; a later save over a directory path still fails
+    # (os.replace onto a directory) and leaves the directory in place.
+    settings_path = tmp_path / "settings.json"
+    settings_path.mkdir()
+    settings = Settings(settings_path)
+    settings.load()
+    with pytest.raises(OSError):
+        settings.volume = 0.5
+    assert settings_path.is_dir()
+
+    playlists_path = tmp_path / "playlists.json"
+    playlists_path.mkdir()
+    store = PlaylistStore(playlists_path)
+    store.load()
+    with pytest.raises(OSError):
+        store.create("Road")
+    assert playlists_path.is_dir()
+
+    stats_path = tmp_path / "stats.json"
+    stats_path.mkdir()
+    stats = TrackStats(stats_path)
+    stats.load()
+    with pytest.raises(OSError):
+        stats.record_play("/m/a.mp3")
+    assert stats_path.is_dir()
+
+
+def test_save_proceeds_once_the_unreadable_file_is_gone(tmp_path):
+    path = tmp_path / "settings.json"
+    path.mkdir()
+
+    s = Settings(path)
+    s.load()
+    path.rmdir()
+    s.volume = 0.5
+
+    again = Settings(path)
+    again.load()
+    assert again.volume == 0.5
 
 
 def test_playlist_with_non_list_entries_is_backed_up_and_starts_empty(tmp_path):

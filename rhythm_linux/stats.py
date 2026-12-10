@@ -5,9 +5,12 @@ File format: {"/abs/path/one.mp3": {"rating": 4, "plays": 12, "last_played": "20
 from __future__ import annotations
 
 import json
+import logging
 import os
 from datetime import datetime
 from pathlib import Path
+
+log = logging.getLogger("rhythm_linux")
 
 MAX_RATING = 5
 
@@ -25,9 +28,18 @@ class TrackStats:
             self._stats = {str(k): dict(v) for k, v in data.items() if isinstance(v, dict)}
         except FileNotFoundError:
             self._stats = {}
+        except OSError as exc:
+            # Unreadable for another reason (permissions, the path is a directory, ...):
+            # start with defaults instead of crashing at startup.
+            log.warning("could not read stats from %s: %s; using defaults", self.path, exc)
+            self._stats = {}
         except (ValueError, TypeError):
             # Keep the unreadable file as a backup rather than overwriting it.
-            os.replace(self.path, self.path.with_suffix(".json.bak"))
+            try:
+                os.replace(self.path, self.path.with_suffix(".json.bak"))
+            except OSError as exc:
+                log.warning("could not back up damaged stats file %s: %s; using defaults",
+                            self.path, exc)
             self._stats = {}
 
     def save(self) -> None:

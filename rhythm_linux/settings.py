@@ -57,9 +57,19 @@ class Settings:
             self._unloaded_file = False  # nothing left to preserve
             return
         backup = self.path.with_suffix(".json.bak")
+        tmp_backup = self.path.with_suffix(".json.bak.tmp")
         try:
-            shutil.copyfile(self.path, backup)
+            try:
+                os.unlink(tmp_backup)
+            except FileNotFoundError:
+                pass
+            shutil.copyfile(self.path, tmp_backup)
+            os.replace(tmp_backup, backup)
         except OSError as exc:
+            try:
+                os.unlink(tmp_backup)
+            except OSError:
+                pass
             log.warning("could not back up unread settings file %s to %s: %s; "
                         "refusing to overwrite it", self.path, backup, exc)
             raise

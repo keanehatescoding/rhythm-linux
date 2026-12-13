@@ -38,6 +38,23 @@ def test_quit_waits_for_an_in_progress_mount_then_unmounts(fresh_state, monkeypa
     assert ui._phone_released.is_set()
 
 
+def test_quit_while_the_mount_worker_is_finishing_unmounts_from_that_worker(fresh_state, monkeypatch):
+    # A mount that outlasts the quit wait (or finishes just as the app closes) reaches
+    # release_phone() on the worker thread itself. It must not try to join its own thread
+    # (which raises and skips the unmount), and it must still release the mount.
+    calls = []
+    monkeypatch.setattr(iphone, "unmount", lambda mp: calls.append(mp))
+
+    ui._phone_released.set()  # the app is closing
+    worker = threading.Thread(target=ui.release_phone)
+    monkeypatch.setattr(ui, "_phone_thread", worker)
+    worker.start()
+    worker.join(2)
+
+    assert not worker.is_alive()
+    assert calls == [iphone.default_mountpoint()]
+
+
 def test_quit_with_no_mount_still_unmounts(fresh_state, monkeypatch):
     calls = []
     monkeypatch.setattr(iphone, "unmount", lambda mp: calls.append(mp))

@@ -166,9 +166,12 @@ def release_phone() -> None:
     """Unmount the read-only iPhone view if it is mounted. Never raises."""
     _phone_released.set()
     try:
-        # Let an in-flight mount finish first, so it cannot outlive the app.
-        if _phone_thread is not None and _phone_thread.is_alive():
-            _phone_thread.join(timeout=20)
+        # Let an in-flight mount finish first, so it cannot outlive the app. This is also
+        # called from the mount worker itself once it sees the flag, and a thread cannot
+        # join itself: just unmount there.
+        worker = _phone_thread
+        if worker is not None and worker is not threading.current_thread() and worker.is_alive():
+            worker.join(timeout=20)
         iphone.unmount(iphone.default_mountpoint())
     except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
         # A stuck or missing phone must not block quitting; say what happened on stderr.

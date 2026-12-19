@@ -63,8 +63,12 @@ class PlaylistStore:
         self.save()
 
     def delete(self, name: str) -> None:
-        del self._playlists[name]
-        self.save()
+        removed = self._playlists.pop(name)
+        try:
+            self.save()
+        except OSError:
+            self._playlists[name] = removed
+            raise
 
     def rename(self, old: str, new: str) -> None:
         new = new.strip()
@@ -75,9 +79,14 @@ class PlaylistStore:
         if new in self._playlists:
             raise ValueError(f"playlist {new!r} already exists")
         # Rebuild the dict so the playlist keeps its place in the file.
+        previous = self._playlists
         self._playlists = {(new if name == old else name): paths
                            for name, paths in self._playlists.items()}
-        self.save()
+        try:
+            self.save()
+        except OSError:
+            self._playlists = previous
+            raise
 
     def add_track(self, name: str, path: str) -> None:
         self._playlists[name].append(path)
@@ -133,5 +142,9 @@ class PlaylistStore:
         if not (0 <= index < len(items) and 0 <= target < len(items)):
             return index
         items[index], items[target] = items[target], items[index]
-        self.save()
+        try:
+            self.save()
+        except OSError:
+            items[index], items[target] = items[target], items[index]
+            raise
         return target

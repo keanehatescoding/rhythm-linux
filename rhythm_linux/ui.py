@@ -192,6 +192,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self._scan_generation = 0
         self._populate_generation = 0
         self._pending_select = None
+        self._pending_select_generation = 0
         self.queue = PlaybackQueue()   # order of the view that was last played from
         self.current_playlist: str | None = None
         self._pending_play: Track | None = None  # started track not yet counted as a play
@@ -478,10 +479,12 @@ class MainWindow(Gtk.ApplicationWindow):
                 rows.append((index, track))
         return rows
 
-    def populate_track_list(self) -> None:
+    def populate_track_list(self, pending_select=None) -> None:
         """Rebuild the track list in small batches so large libraries don't freeze the window."""
         self._prepare_next()  # the queue may have changed; keep the gapless hand-off in step
         self._populate_generation += 1
+        self._pending_select = pending_select
+        self._pending_select_generation = self._populate_generation
         self.track_store.remove_all()
         self.delete_playlist_btn.set_sensitive(self.current_playlist is not None)
         self.rename_playlist_entry.set_sensitive(self.current_playlist is not None)
@@ -664,16 +667,19 @@ class MainWindow(Gtk.ApplicationWindow):
         if self.browse_by == "queue":
             offset = getattr(row, "queue_offset", None)
             if offset is not None and self.queue.move_upcoming(offset, delta):
-                self._pending_select = offset + delta  # Up Next rows start at offset 0
-                self.populate_track_list()
+                self.populate_track_list(pending_select=offset + delta)  # Up Next rows start at offset 0
             return
         if self.current_playlist is None:
             return
         index = getattr(row, "playlist_index", -1)
         if index < 0:
             return
-        self._pending_select = ("playlist", self.store.move_track(self.current_playlist, index, delta))
-        self.populate_track_list()
+        try:
+            new_index = self.store.move_track(self.current_playlist, index, delta)
+        except (KeyError, IndexError, OSError) as exc:
+            self.status.set_label(f"Could not move track: {exc}")
+            return
+        self.populate_track_list(pending_select=("playlist", new_index))
 
     ROW_BATCH = 250
 
@@ -711,19 +717,22 @@ class MainWindow(Gtk.ApplicationWindow):
     def _finish_populate(self) -> None:
         if self._pending_select is not None:
             pending = self._pending_select
+            pending_generation = self._pending_select_generation
             self._pending_select = None
-            row = None
-            if isinstance(pending, tuple) and pending[0] == "playlist":
-                wanted = pending[1]
-                for candidate in self._store_rows():
-                    if getattr(candidate, "playlist_index", None) == wanted:
-                        row = candidate
-                        break
-            else:
-                rows = self._store_rows()
-                row = rows[pending] if isinstance(pending, int) and 0 <= pending < len(rows) else None
-            if row is not None:
-                self._select_row(row)
+            self._pending_select_generation = self._populate_generation
+            if pending_generation == self._populate_generation:
+                row = None
+                if isinstance(pending, tuple) and pending[0] == "playlist":
+                    wanted = pending[1]
+                    for candidate in self._store_rows():
+                        if getattr(candidate, "playlist_index", None) == wanted:
+                            row = candidate
+                            break
+                else:
+                    rows = self._store_rows()
+                    row = rows[pending] if isinstance(pending, int) and 0 <= pending < len(rows) else None
+                if row is not None:
+                    self._select_row(row)
         self._update_playlist_controls()
 
     def refresh_playlists(self) -> None:
@@ -821,11 +830,16 @@ class MainWindow(Gtk.ApplicationWindow):
     def _on_rename_playlist(self, entry: Gtk.Entry) -> None:
         if self.current_playlist is None:
             return
+        old_name = self.current_playlist
         new_name = entry.get_text().strip()
         try:
-            self.store.rename(self.current_playlist, new_name)
+            self.store.rename(old_name, new_name)
         except (ValueError, OSError) as exc:
             self.status.set_label(str(exc))
+            if old_name not in self.store.names():
+                self.current_playlist = None
+                self.refresh_playlists()
+                self.populate_track_list()
             return
         entry.set_text("")
         self.current_playlist = new_name
@@ -959,6 +973,10 @@ class MainWindow(Gtk.ApplicationWindow):
             self.store.delete(name)
         except (KeyError, OSError) as exc:
             self.status.set_label(f"Could not delete {name}: {exc}")
+            if name not in self.store.names():
+                self.current_playlist = None
+                self.refresh_playlists()
+                self.populate_track_list()
             return
         self.current_playlist = None
         self.refresh_playlists()

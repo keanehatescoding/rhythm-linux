@@ -87,8 +87,12 @@ class PlaylistStore:
         items = self._playlists[name]
         if not (0 <= index < len(items)):
             raise IndexError(index)
-        del items[index]
-        self.save()
+        removed = items.pop(index)
+        try:
+            self.save()
+        except OSError:
+            items.insert(index, removed)
+            raise
 
     def export_m3u(self, name: str, dest: str | os.PathLike) -> None:
         """Write a playlist as a plain M3U file with absolute paths."""

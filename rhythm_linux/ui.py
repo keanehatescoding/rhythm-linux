@@ -191,7 +191,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.session_tracks: list[Track] = []  # files dropped in this session
         self._scan_generation = 0
         self._populate_generation = 0
-        self._pending_select: int | None = None
+        self._pending_select = None
         self.queue = PlaybackQueue()   # order of the view that was last played from
         self.current_playlist: str | None = None
         self._pending_play: Track | None = None  # started track not yet counted as a play
@@ -467,6 +467,17 @@ class MainWindow(Gtk.ApplicationWindow):
         by_path = {t.path: t for t in self.tracks}
         return [by_path.get(p) or read_track(p) for p in self.store.tracks(self.current_playlist)]
 
+    def _playlist_view_rows(self) -> list[tuple[int, Track]]:
+        """Playlist tracks paired with their real playlist index, after stats filtering."""
+        by_path = {t.path: t for t in self.tracks}
+        choice = self._filter_choice()
+        rows: list[tuple[int, Track]] = []
+        for index, path in enumerate(self.store.tracks(self.current_playlist)):
+            track = by_path.get(path) or read_track(path)
+            if filter_by_stats([track], self.stats, choice):
+                rows.append((index, track))
+        return rows
+
     def populate_track_list(self) -> None:
         """Rebuild the track list in small batches so large libraries don't freeze the window."""
         self._prepare_next()  # the queue may have changed; keep the gapless hand-off in step
@@ -483,6 +494,9 @@ class MainWindow(Gtk.ApplicationWindow):
             return
         if self.browse_by is not None:
             self._append_group_rows()
+            return
+        if self.current_playlist is not None:
+            self._append_playlist_rows(self._populate_generation, self._playlist_view_rows(), 0)
             return
         self._append_rows(self._populate_generation, self._view_tracks(), 0)
 
@@ -572,9 +586,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self.move_up_btn.set_tooltip_text("Move up in playlist")
         self.move_down_btn.set_tooltip_text("Move down in playlist")
         in_playlist = self.current_playlist is not None
-        has_sel = in_playlist and row is not None
+        index = getattr(row, "playlist_index", -1) if in_playlist and row is not None else -1
+        has_sel = in_playlist and index >= 0
         count = len(self.store.tracks(self.current_playlist)) if in_playlist else 0
-        index = self._store_index(row) if has_sel else -1
         self.remove_btn.set_sensitive(has_sel)
         self.move_up_btn.set_sensitive(has_sel and index > 0)
         self.move_down_btn.set_sensitive(has_sel and index < count - 1)
@@ -655,7 +669,10 @@ class MainWindow(Gtk.ApplicationWindow):
             return
         if self.current_playlist is None:
             return
-        self._pending_select = self.store.move_track(self.current_playlist, self._store_index(row), delta)
+        index = getattr(row, "playlist_index", -1)
+        if index < 0:
+            return
+        self._pending_select = ("playlist", self.store.move_track(self.current_playlist, index, delta))
         self.populate_track_list()
 
     ROW_BATCH = 250
@@ -677,11 +694,34 @@ class MainWindow(Gtk.ApplicationWindow):
             self._finish_populate()
         return False
 
+    def _append_playlist_rows(self, generation: int, rows: list[tuple[int, Track]], start: int) -> bool:
+        if generation != self._populate_generation:
+            return False  # a newer list has been requested
+        batch = []
+        for playlist_index, track in rows[start:start + self.ROW_BATCH]:
+            batch.append(TrackRow(track.display_text, self._track_summary(track),
+                                  track=track, playlist_index=playlist_index))
+        self.track_store.splice(self.track_store.get_n_items(), 0, batch)  # the filter model filters new rows itself
+        if start + self.ROW_BATCH < len(rows):
+            GLib.idle_add(self._append_playlist_rows, generation, rows, start + self.ROW_BATCH)
+        else:
+            self._finish_populate()
+        return False
+
     def _finish_populate(self) -> None:
         if self._pending_select is not None:
-            rows = self._store_rows()
-            row = rows[self._pending_select] if 0 <= self._pending_select < len(rows) else None
+            pending = self._pending_select
             self._pending_select = None
+            row = None
+            if isinstance(pending, tuple) and pending[0] == "playlist":
+                wanted = pending[1]
+                for candidate in self._store_rows():
+                    if getattr(candidate, "playlist_index", None) == wanted:
+                        row = candidate
+                        break
+            else:
+                rows = self._store_rows()
+                row = rows[pending] if isinstance(pending, int) and 0 <= pending < len(rows) else None
             if row is not None:
                 self._select_row(row)
         self._update_playlist_controls()
@@ -980,7 +1020,7 @@ class MainWindow(Gtk.ApplicationWindow):
             return
         if self.current_playlist is None:
             return
-        index = self._store_index(row)
+        index = getattr(row, "playlist_index", -1)
         if index < 0:
             return
         try:

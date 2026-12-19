@@ -60,11 +60,19 @@ class PlaylistStore:
         if name in self._playlists:
             raise ValueError(f"playlist {name!r} already exists")
         self._playlists[name] = []
-        self.save()
+        try:
+            self.save()
+        except OSError:
+            del self._playlists[name]
+            raise
 
     def delete(self, name: str) -> None:
-        del self._playlists[name]
-        self.save()
+        removed = self._playlists.pop(name)
+        try:
+            self.save()
+        except OSError:
+            self._playlists[name] = removed
+            raise
 
     def rename(self, old: str, new: str) -> None:
         new = new.strip()
@@ -75,17 +83,34 @@ class PlaylistStore:
         if new in self._playlists:
             raise ValueError(f"playlist {new!r} already exists")
         # Rebuild the dict so the playlist keeps its place in the file.
+        previous = self._playlists
         self._playlists = {(new if name == old else name): paths
                            for name, paths in self._playlists.items()}
-        self.save()
+        try:
+            self.save()
+        except OSError:
+            self._playlists = previous
+            raise
 
     def add_track(self, name: str, path: str) -> None:
-        self._playlists[name].append(path)
-        self.save()
+        items = self._playlists[name]
+        items.append(path)
+        try:
+            self.save()
+        except OSError:
+            items.pop()
+            raise
 
     def remove_track(self, name: str, index: int) -> None:
-        del self._playlists[name][index]
-        self.save()
+        items = self._playlists[name]
+        if not (0 <= index < len(items)):
+            raise IndexError(index)
+        removed = items.pop(index)
+        try:
+            self.save()
+        except OSError:
+            items.insert(index, removed)
+            raise
 
     def export_m3u(self, name: str, dest: str | os.PathLike) -> None:
         """Write a playlist as a plain M3U file with absolute paths."""
@@ -126,5 +151,9 @@ class PlaylistStore:
         if not (0 <= index < len(items) and 0 <= target < len(items)):
             return index
         items[index], items[target] = items[target], items[index]
-        self.save()
+        try:
+            self.save()
+        except OSError:
+            items[index], items[target] = items[target], items[index]
+            raise
         return target

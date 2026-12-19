@@ -60,7 +60,11 @@ class PlaylistStore:
         if name in self._playlists:
             raise ValueError(f"playlist {name!r} already exists")
         self._playlists[name] = []
-        self.save()
+        try:
+            self.save()
+        except OSError:
+            del self._playlists[name]
+            raise
 
     def delete(self, name: str) -> None:
         removed = self._playlists.pop(name)
@@ -89,8 +93,13 @@ class PlaylistStore:
             raise
 
     def add_track(self, name: str, path: str) -> None:
-        self._playlists[name].append(path)
-        self.save()
+        items = self._playlists[name]
+        items.append(path)
+        try:
+            self.save()
+        except OSError:
+            items.pop()
+            raise
 
     def remove_track(self, name: str, index: int) -> None:
         items = self._playlists[name]

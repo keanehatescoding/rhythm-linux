@@ -770,7 +770,7 @@ class MainWindow(Gtk.ApplicationWindow):
         name = entry.get_text().strip()
         try:
             self.store.create(name)
-        except ValueError as exc:
+        except (ValueError, OSError) as exc:
             self.status.set_label(str(exc))
             return
         entry.set_text("")
@@ -784,7 +784,7 @@ class MainWindow(Gtk.ApplicationWindow):
         new_name = entry.get_text().strip()
         try:
             self.store.rename(self.current_playlist, new_name)
-        except ValueError as exc:
+        except (ValueError, OSError) as exc:
             self.status.set_label(str(exc))
             return
         entry.set_text("")
@@ -914,7 +914,12 @@ class MainWindow(Gtk.ApplicationWindow):
     def _on_delete_playlist(self, _btn) -> None:
         if self.current_playlist is None:
             return
-        self.store.delete(self.current_playlist)
+        name = self.current_playlist
+        try:
+            self.store.delete(name)
+        except (KeyError, OSError) as exc:
+            self.status.set_label(f"Could not delete {name}: {exc}")
+            return
         self.current_playlist = None
         self.refresh_playlists()
         self.populate_track_list()
@@ -950,14 +955,18 @@ class MainWindow(Gtk.ApplicationWindow):
     def _on_add_to_playlist(self, _btn) -> None:
         """Append the selected track to the chosen playlist and show its name in the status.
 
-        With either selection missing, show a prompt instead. KeyError for a missing
-        playlist and OSError from saving propagate before the success status is set."""
+        With either selection missing, show a prompt instead. Save or lookup errors are
+        reported in the status bar instead of escaping the GTK callback."""
         track = self._selected_track()
         name = self.target_dropdown.get_active_text()
         if track is None or name is None:
             self.status.set_label("Select a track and a playlist first")
             return
-        self.store.add_track(name, track.path)
+        try:
+            self.store.add_track(name, track.path)
+        except (KeyError, OSError) as exc:
+            self.status.set_label(f"Could not add to {name}: {exc}")
+            return
         self.status.set_label(f"Added to {name}")
 
     def _on_remove_from_playlist(self, _btn) -> None:
@@ -971,7 +980,14 @@ class MainWindow(Gtk.ApplicationWindow):
             return
         if self.current_playlist is None:
             return
-        self.store.remove_track(self.current_playlist, self._store_index(row))
+        index = self._store_index(row)
+        if index < 0:
+            return
+        try:
+            self.store.remove_track(self.current_playlist, index)
+        except (KeyError, IndexError, OSError) as exc:
+            self.status.set_label(f"Could not remove track: {exc}")
+            return
         self.populate_track_list()
 
     # ---- playback ----------------------------------------------------------

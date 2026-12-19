@@ -84,7 +84,10 @@ class PlaylistStore:
         self.save()
 
     def remove_track(self, name: str, index: int) -> None:
-        del self._playlists[name][index]
+        items = self._playlists[name]
+        if not (0 <= index < len(items)):
+            raise IndexError(index)
+        del items[index]
         self.save()
 
     def export_m3u(self, name: str, dest: str | os.PathLike) -> None:

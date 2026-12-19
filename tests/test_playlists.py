@@ -61,6 +61,22 @@ def test_move_track_up_and_down(tmp_path):
     assert store.tracks("Mix") == ["/m/a.mp3", "/m/c.mp3", "/m/b.mp3"]
 
 
+def test_remove_track_rejects_negative_or_out_of_range_index(tmp_path):
+    store = PlaylistStore(tmp_path / "p.json")
+    store.load()
+    store.create("Mix")
+    for p in ["/m/a.mp3", "/m/b.mp3", "/m/c.mp3"]:
+        store.add_track("Mix", p)
+
+    with pytest.raises(IndexError):
+        store.remove_track("Mix", -1)
+    with pytest.raises(IndexError):
+        store.remove_track("Mix", 3)
+
+    # A rejected remove must not change the playlist or save a partial update.
+    assert store.tracks("Mix") == ["/m/a.mp3", "/m/b.mp3", "/m/c.mp3"]
+
+
 def test_rename_keeps_tracks_and_position(tmp_path):
     path = tmp_path / "playlists.json"
     store = PlaylistStore(path)

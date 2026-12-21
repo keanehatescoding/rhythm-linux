@@ -5,6 +5,7 @@ import json
 import logging
 import os
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 log = logging.getLogger("rhythm_linux")
 
@@ -120,7 +121,8 @@ class PlaylistStore:
     def import_m3u(self, src: str | os.PathLike, name: str | None = None) -> int:
         """Create a playlist from an M3U file. Relative entries are resolved against the file's folder.
 
-        Entries whose files do not exist are skipped. Returns how many were skipped.
+        Entries may also be file:// URIs. Entries whose files do not exist are skipped.
+        Returns how many were skipped.
         """
         src = Path(src)
         name = (name or src.stem).strip()
@@ -129,11 +131,15 @@ class PlaylistStore:
         if name in self._playlists:
             raise ValueError(f"playlist {name!r} already exists")
         tracks, skipped = [], 0
-        for raw in src.read_text(encoding="utf-8", errors="replace").splitlines():
+        # utf-8-sig drops the byte order mark many Windows tools put before the first line.
+        for raw in src.read_text(encoding="utf-8-sig", errors="replace").splitlines():
             line = raw.strip()
             if not line or line.startswith("#"):
                 continue
-            path = Path(line)
+            path = _entry_path(line)
+            if path is None:
+                skipped += 1
+                continue
             if not path.is_absolute():
                 path = src.parent / path
             if path.is_file():
@@ -141,7 +147,11 @@ class PlaylistStore:
             else:
                 skipped += 1
         self._playlists[name] = tracks
-        self.save()
+        try:
+            self.save()
+        except OSError:
+            del self._playlists[name]
+            raise
         return skipped
 
     def move_track(self, name: str, index: int, delta: int) -> int:
@@ -157,3 +167,13 @@ class PlaylistStore:
             items[index], items[target] = items[target], items[index]
             raise
         return target
+
+
+def _entry_path(line: str) -> Path | None:
+    """The path an M3U entry names: a plain path, or a local file:// URI. None for other URLs."""
+    if not line.lower().startswith("file:"):
+        return Path(line)
+    parts = urlsplit(line)
+    if parts.netloc not in ("", "localhost"):
+        return None  # a file on another host
+    return Path(unquote(parts.path))

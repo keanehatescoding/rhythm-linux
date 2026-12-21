@@ -40,6 +40,9 @@ def send_files(device_id: str, paths: list[Path]) -> SendResult:
         except subprocess.TimeoutExpired:
             result.failed.append((path, "timed out"))
             continue
+        except OSError as exc:  # the tool vanished or cannot be run
+            result.failed.append((path, exc.strerror or str(exc)))
+            continue
         if proc.returncode == 0:
             result.sent.append(path)
         else:

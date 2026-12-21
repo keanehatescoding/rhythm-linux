@@ -180,3 +180,20 @@ def test_phone_command_timeout_shows_the_no_answer_message(app, monkeypatch):
         assert win.status.get_label() == PHONE_NO_ANSWER
     finally:
         win.browse_by = previous
+
+
+def test_send_error_is_reported_instead_of_leaving_the_status_stuck(app, monkeypatch, music):
+    from rhythm_linux import phone_send
+
+    win = app.get_active_window()
+    monkeypatch.setattr(phone_send, "available", lambda: True)
+    monkeypatch.setattr(phone_send, "paired_device_ids", lambda: ["dev1"])
+
+    def broken(device_id, paths):
+        raise RuntimeError("bus went away")
+
+    monkeypatch.setattr(phone_send, "send_files", broken)
+    win.status.set_label("Looking for a paired phone…")
+    win._send_worker([music / "alpha.wav"])  # runs in this thread; the result comes back through the main loop
+    pump_until(lambda: "bus went away" in win.status.get_label())
+    assert win.status.get_label() == "KDE Connect error: bus went away"

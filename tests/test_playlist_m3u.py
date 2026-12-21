@@ -46,3 +46,54 @@ def test_import_refuses_existing_name(tmp_path, music):
     store.create("Mix")
     with pytest.raises(ValueError):
         store.import_m3u(m3u, name="Mix")
+
+
+def test_import_reads_first_entry_after_a_byte_order_mark(tmp_path, music):
+    # Windows tools often write .m3u8 files with a UTF-8 BOM before the first line.
+    m3u = music / "list.m3u8"
+    m3u.write_bytes(f"\ufeff{music / 'a.mp3'}\nb.mp3\n".encode())
+    store = PlaylistStore(tmp_path / "p.json")
+    store.load()
+    assert store.import_m3u(m3u, name="Mix") == 0
+    assert store.tracks("Mix") == [str(music / "a.mp3"), str(music / "b.mp3")]
+
+
+def test_import_treats_bom_before_header_as_header(tmp_path, music):
+    m3u = music / "list.m3u8"
+    m3u.write_bytes("\ufeff#EXTM3U\na.mp3\n".encode())
+    store = PlaylistStore(tmp_path / "p.json")
+    store.load()
+    assert store.import_m3u(m3u, name="Mix") == 0
+    assert store.tracks("Mix") == [str(music / "a.mp3")]
+
+
+def test_import_accepts_file_uris(tmp_path, music):
+    # Rhythmbox, VLC and others export entries as percent-encoded file:// URIs.
+    spaced = music / "c d#1.mp3"
+    spaced.write_bytes(b"x")
+    m3u = tmp_path / "list.m3u"
+    m3u.write_text(f"#EXTM3U\n{(music / 'a.mp3').as_uri()}\n{spaced.as_uri()}\n"
+                   "file:///nowhere/gone.mp3\n", encoding="utf-8")
+    store = PlaylistStore(tmp_path / "p.json")
+    store.load()
+    assert store.import_m3u(m3u, name="Mix") == 1
+    assert store.tracks("Mix") == [str(music / "a.mp3"), str(spaced)]
+
+
+def test_import_save_failure_leaves_no_playlist_behind(tmp_path, music, monkeypatch):
+    m3u = music / "list.m3u"
+    m3u.write_text("a.mp3\n", encoding="utf-8")
+    store = PlaylistStore(tmp_path / "p.json")
+    store.load()
+
+    def fail():
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(store, "save", fail)
+    with pytest.raises(OSError):
+        store.import_m3u(m3u, name="Mix")
+    assert store.names() == []
+    monkeypatch.undo()
+    # A retry once the disk has room must not be refused as a duplicate.
+    assert store.import_m3u(m3u, name="Mix") == 0
+    assert store.tracks("Mix") == [str(music / "a.mp3")]

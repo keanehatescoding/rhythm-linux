@@ -48,3 +48,22 @@ def test_timeout_is_reported_as_failure(monkeypatch, tmp_path):
 
     assert result.sent == []
     assert result.failed == [(f, "timed out")]
+
+
+def test_a_send_that_cannot_start_is_a_failure_and_the_rest_still_go(monkeypatch, tmp_path):
+    # kdeconnect-cli was found at startup but is gone (or not executable) when the send runs.
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append(args)
+        if len(calls) == 1:
+            raise FileNotFoundError(2, "No such file or directory", "kdeconnect-cli")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    first, second = tmp_path / "a.mp3", tmp_path / "b.mp3"
+
+    result = phone_send.send_files("dev1", [first, second])
+
+    assert result.sent == [second]
+    assert result.failed == [(first, "No such file or directory")]

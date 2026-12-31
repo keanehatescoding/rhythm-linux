@@ -97,3 +97,33 @@ def test_import_save_failure_leaves_no_playlist_behind(tmp_path, music, monkeypa
     # A retry once the disk has room must not be refused as a duplicate.
     assert store.import_m3u(m3u, name="Mix") == 0
     assert store.tracks("Mix") == [str(music / "a.mp3")]
+
+
+def test_import_keeps_plain_filenames_that_start_with_file_colon(tmp_path, music):
+    literal = music / "file:a.mp3"
+    literal.write_bytes(b"x")
+    m3u = music / "list.m3u"
+    m3u.write_text("file:a.mp3\n", encoding="utf-8")
+    store = PlaylistStore(tmp_path / "p.json")
+    store.load()
+    assert store.import_m3u(m3u, name="Mix") == 0
+    assert store.tracks("Mix") == [str(literal)]
+
+
+def test_import_skips_a_malformed_file_uri_and_continues(tmp_path, music):
+    m3u = music / "list.m3u"
+    m3u.write_text("file://[remote]/a.mp3\nb.mp3\n", encoding="utf-8")
+    store = PlaylistStore(tmp_path / "p.json")
+    store.load()
+    assert store.import_m3u(m3u, name="Mix") == 1
+    assert store.tracks("Mix") == [str(music / "b.mp3")]
+
+
+def test_import_matches_localhost_without_case_sensitivity(tmp_path, music):
+    uri = (music / "a.mp3").as_uri().replace("file://", "FILE://LocalHost", 1)
+    m3u = tmp_path / "list.m3u"
+    m3u.write_text(uri + "\n", encoding="utf-8")
+    store = PlaylistStore(tmp_path / "p.json")
+    store.load()
+    assert store.import_m3u(m3u, name="Mix") == 0
+    assert store.tracks("Mix") == [str(music / "a.mp3")]

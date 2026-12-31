@@ -171,9 +171,12 @@ class PlaylistStore:
 
 def _entry_path(line: str) -> Path | None:
     """The path an M3U entry names: a plain path, or a local file:// URI. None for other URLs."""
-    if not line.lower().startswith("file:"):
+    if not line.lower().startswith("file://"):
         return Path(line)
-    parts = urlsplit(line)
-    if parts.netloc not in ("", "localhost"):
+    try:
+        parts = urlsplit(line)
+    except ValueError:
+        return None  # malformed, e.g. a bad bracketed host
+    if parts.netloc.lower() not in ("", "localhost"):
         return None  # a file on another host
     return Path(unquote(parts.path))

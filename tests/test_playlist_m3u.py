@@ -46,3 +46,15 @@ def test_import_refuses_existing_name(tmp_path, music):
     store.create("Mix")
     with pytest.raises(ValueError):
         store.import_m3u(m3u, name="Mix")
+
+
+def test_import_rolls_back_when_save_fails(tmp_path, music):
+    m3u = music / "list.m3u"
+    m3u.write_text("a.mp3\n", encoding="utf-8")
+    playlists_path = tmp_path / "playlists.json"
+    playlists_path.mkdir()  # make save() fail (os.replace onto a directory)
+    store = PlaylistStore(playlists_path)
+    store.load()
+    with pytest.raises(OSError):
+        store.import_m3u(m3u, name="Mix")
+    assert store.names() == []

@@ -141,7 +141,11 @@ class PlaylistStore:
             else:
                 skipped += 1
         self._playlists[name] = tracks
-        self.save()
+        try:
+            self.save()
+        except OSError:
+            del self._playlists[name]
+            raise
         return skipped
 
     def move_track(self, name: str, index: int, delta: int) -> int:

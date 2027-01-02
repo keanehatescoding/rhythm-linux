@@ -947,6 +947,9 @@ class MainWindow(Gtk.ApplicationWindow):
         except OSError as exc:
             self.status.set_label(f"Could not export {name}: {exc.strerror or exc}")
             return
+        except ValueError as exc:
+            self.status.set_label(f"Could not export {name}: {exc}")
+            return
         self.status.set_label(f"Exported {name}")
 
     def _on_import_playlist(self, _btn) -> None:

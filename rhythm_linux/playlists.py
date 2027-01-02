@@ -5,6 +5,7 @@ import json
 import logging
 import os
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 log = logging.getLogger("rhythm_linux")
 
@@ -113,14 +114,22 @@ class PlaylistStore:
             raise
 
     def export_m3u(self, name: str, dest: str | os.PathLike) -> None:
-        """Write a playlist as a plain M3U file with absolute paths."""
-        lines = ["#EXTM3U"] + self._playlists[name]
+        """Write a playlist as a plain M3U file with absolute paths.
+
+        Raises ValueError, writing nothing, if a path contains a line break.
+        """
+        tracks = self._playlists[name]
+        # M3U is one entry per line, so such a path would be read back as several.
+        if any(track.splitlines() != [track] for track in tracks):
+            raise ValueError("a file name contains a line break, which M3U cannot store")
+        lines = ["#EXTM3U"] + tracks
         Path(dest).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def import_m3u(self, src: str | os.PathLike, name: str | None = None) -> int:
         """Create a playlist from an M3U file. Relative entries are resolved against the file's folder.
 
-        Entries whose files do not exist are skipped. Returns how many were skipped.
+        Entries may also be file:// URIs. Entries whose files do not exist are skipped.
+        Returns how many were skipped.
         """
         src = Path(src)
         name = (name or src.stem).strip()
@@ -129,11 +138,15 @@ class PlaylistStore:
         if name in self._playlists:
             raise ValueError(f"playlist {name!r} already exists")
         tracks, skipped = [], 0
-        for raw in src.read_text(encoding="utf-8", errors="replace").splitlines():
+        # utf-8-sig drops the byte order mark many Windows tools put before the first line.
+        for raw in src.read_text(encoding="utf-8-sig", errors="replace").splitlines():
             line = raw.strip()
             if not line or line.startswith("#"):
                 continue
-            path = Path(line)
+            path = _entry_path(line)
+            if path is None:
+                skipped += 1
+                continue
             if not path.is_absolute():
                 path = src.parent / path
             if path.is_file():
@@ -161,3 +174,20 @@ class PlaylistStore:
             items[index], items[target] = items[target], items[index]
             raise
         return target
+
+
+def _entry_path(line: str) -> Path | None:
+    """The path an M3U entry names: a plain path, or a local file:// URI. None for other URLs."""
+    if not line.lower().startswith("file://"):
+        return Path(line)
+    try:
+        parts = urlsplit(line)
+    except ValueError:
+        return None  # malformed, e.g. a bad bracketed host
+    if parts.netloc.lower() not in ("", "localhost"):
+        return None  # a file on another host
+    try:
+        # Replacing bad bytes with U+FFFD could name a different, existing file.
+        return Path(unquote(parts.path, errors="strict"))
+    except UnicodeDecodeError:
+        return None

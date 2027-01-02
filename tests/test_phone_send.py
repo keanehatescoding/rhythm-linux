@@ -67,3 +67,19 @@ def test_a_send_that_cannot_start_is_a_failure_and_the_rest_still_go(monkeypatch
 
     assert result.sent == [second]
     assert result.failed == [(first, "No such file or directory")]
+
+
+def test_an_unexpected_error_keeps_earlier_results_and_the_rest_still_go(monkeypatch, tmp_path):
+    first, second, third = (tmp_path / name for name in ("a.mp3", "b.mp3", "c.mp3"))
+
+    def fake_run(args, **kwargs):
+        if args[-1] == str(second):
+            raise ValueError("unexpected")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    result = phone_send.send_files("dev1", [first, second, third])
+
+    assert result.sent == [first, third]
+    assert result.failed == [(second, "unexpected")]

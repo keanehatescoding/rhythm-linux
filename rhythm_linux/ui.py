@@ -887,7 +887,13 @@ class MainWindow(Gtk.ApplicationWindow):
         if not ids:
             GLib.idle_add(self._send_finished, None, "No paired phone. Pair it in KDE Connect first.")
             return
-        result = phone_send.send_files(ids[0], paths)
+        try:
+            result = phone_send.send_files(ids[0], paths)
+        except Exception as exc:
+            # Broad on purpose, as above: otherwise the status stays on "Looking for a paired phone…".
+            log.exception("KDE Connect send failed")
+            GLib.idle_add(self._send_finished, None, f"KDE Connect error: {exc}")
+            return
         GLib.idle_add(self._send_finished, result, None)
 
     def _send_finished(self, result, error) -> bool:

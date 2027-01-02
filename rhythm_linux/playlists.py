@@ -114,8 +114,15 @@ class PlaylistStore:
             raise
 
     def export_m3u(self, name: str, dest: str | os.PathLike) -> None:
-        """Write a playlist as a plain M3U file with absolute paths."""
-        lines = ["#EXTM3U"] + self._playlists[name]
+        """Write a playlist as a plain M3U file with absolute paths.
+
+        Raises ValueError, writing nothing, if a path contains a line break.
+        """
+        tracks = self._playlists[name]
+        # M3U is one entry per line, so such a path would be read back as several.
+        if any(track.splitlines() != [track] for track in tracks):
+            raise ValueError("a file name contains a line break, which M3U cannot store")
+        lines = ["#EXTM3U"] + tracks
         Path(dest).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     def import_m3u(self, src: str | os.PathLike, name: str | None = None) -> int:
@@ -179,4 +186,8 @@ def _entry_path(line: str) -> Path | None:
         return None  # malformed, e.g. a bad bracketed host
     if parts.netloc.lower() not in ("", "localhost"):
         return None  # a file on another host
-    return Path(unquote(parts.path))
+    try:
+        # Replacing bad bytes with U+FFFD could name a different, existing file.
+        return Path(unquote(parts.path, errors="strict"))
+    except UnicodeDecodeError:
+        return None

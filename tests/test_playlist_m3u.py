@@ -127,3 +127,29 @@ def test_import_matches_localhost_without_case_sensitivity(tmp_path, music):
     store.load()
     assert store.import_m3u(m3u, name="Mix") == 0
     assert store.tracks("Mix") == [str(music / "a.mp3")]
+
+
+def test_import_skips_undecodable_percent_escapes(tmp_path, music):
+    # %FF is not valid UTF-8; it must not be read as the file named with U+FFFD.
+    replacement = music / "\ufffd.mp3"
+    replacement.write_bytes(b"x")
+    m3u = tmp_path / "list.m3u"
+    m3u.write_text(f"{music.as_uri()}/%FF.mp3\n{music.as_uri()}/%EF%BF%BD.mp3\n",
+                   encoding="utf-8")
+    store = PlaylistStore(tmp_path / "p.json")
+    store.load()
+    assert store.import_m3u(m3u, name="Mix") == 1
+    assert store.tracks("Mix") == [str(replacement)]
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r", "\u2028"])
+def test_export_refuses_a_path_with_a_line_break(tmp_path, music, line_break):
+    store = PlaylistStore(tmp_path / "p.json")
+    store.load()
+    store.create("Road")
+    store.add_track("Road", str(music / f"a{line_break}b.mp3"))
+    out = tmp_path / "road.m3u"
+    out.write_text("keep me", encoding="utf-8")
+    with pytest.raises(ValueError):
+        store.export_m3u("Road", out)
+    assert out.read_text(encoding="utf-8") == "keep me"
